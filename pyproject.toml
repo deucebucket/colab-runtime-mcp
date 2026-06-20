@@ -1,12 +1,17 @@
 [project]
-name = "colab-mcp"
-version = "1.0.1"
-description = "An MCP server for Colab"
+name = "colab-runtime-mcp"
+version = "1.1.0"
+description = "MCP server for programmatic Google Colab GPU runtimes: browserless cell execution with WebSocket keepalive and auto-reconnect for long, unattended training jobs."
 readme = "README.md"
+# Original authors of googlecolab/colab-mcp (Apache-2.0), preserved per the license.
 authors = [
     { name = "Tyler Pirtle", email = "rtp@google.com" },
     { name = "Josie Cuff", email = "josiecuff@google.com" },
 ]
+maintainers = [
+    { name = "deucebucket" },
+]
+keywords = ["colab", "mcp", "jupyter", "gpu", "llm-tools"]
 requires-python = ">=3.13"
 dependencies = [
     "anyio>=4.5",
@@ -21,11 +26,23 @@ dependencies = [
 ]
 
 [project.scripts]
+# Console script name kept as `colab-mcp` for drop-in compatibility with existing
+# MCP client configs.
 colab-mcp = "colab_mcp:main"
+
+[project.urls]
+Repository = "https://github.com/deucebucket/colab-runtime-mcp"
+"Fork of" = "https://github.com/SebastianGilPinzon/colab-mcp"
+Upstream = "https://github.com/googlecolab/colab-mcp"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# Distribution name (colab-runtime-mcp) differs from the import package
+# (colab_mcp), so point hatchling at the package explicitly.
+[tool.hatch.build.targets.wheel]
+packages = ["src/colab_mcp"]
 
 [dependency-groups]
 dev = [

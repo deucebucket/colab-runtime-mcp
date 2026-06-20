@@ -1,6 +1,8 @@
-# Colab MCP (Enhanced Fork)
+# colab-runtime-mcp
 
-An MCP server for controlling Google Colab from any AI coding agent. This fork fixes critical bugs in the [official repo](https://github.com/googlecolab/colab-mcp) and adds features that were removed upstream — including **stale-server detection / cleanup** that eliminates the "Disconnected from the local Colab MCP server" message when you have multiple Claude Code sessions or Colab tabs open ([upstream #84](https://github.com/googlecolab/colab-mcp/discussions/84)).
+An MCP server for driving Google Colab GPU runtimes from any AI coding agent — **browserless**, and resilient enough to run long unattended training jobs without the kernel connection dropping.
+
+This is a fork of [`SebastianGilPinzon/colab-mcp`](https://github.com/SebastianGilPinzon/colab-mcp) (itself a fork of the official [`googlecolab/colab-mcp`](https://github.com/googlecolab/colab-mcp)). It keeps that fork's fixes — tools visible at startup, programmatic `change_runtime` GPU control, and stale-server cleanup — and adds a **resilience layer for long-running jobs**: long cells no longer time out and tear down the connection, the kernel WebSocket gets keepalive plus auto-reconnect, and a dropped VM is detected instead of being silently reported as "still running." See [Long-running jobs](#long-running-jobs-what-this-fork-adds).
 
 ## Why This Fork?
 
@@ -22,6 +24,27 @@ This fork fixes both. All 6 tools appear immediately, and you can assign T4/L4/A
 | Windows compatibility | Port 53919 blocked | Fixed (port 8085) |
 | ColabClient initialization | N/A | Fixed (Prod() env argument) |
 | Stale-server detection / cleanup | None — silent "Disconnected" | `--list-running` + `--kill-stale`, registry pruning on startup |
+
+## Long-running jobs (what this fork adds)
+
+The base fork makes `change_runtime` / `execute_cell` work browserlessly. Running a real multi-hour training job surfaced three more ways a long cell still dies — all fixed here:
+
+| Problem | Cause | Fix |
+|---------|-------|-----|
+| `execute_cell` "timed out after N retries", cell killed | The MCP client's per-call timeout (commonly 60s) expires on a long cell; the stdio retry loop then closes the transport | `execute_cell` returns a non-error "still running" status within seconds and lets the cell keep executing — well under any client timeout, so nothing tears the connection down |
+| "Connection is already closed" mid-run | `jupyter-kernel-client` defaults to `reconnect_interval=0` (auto-reconnect off); a dropped data-plane socket is never recovered | The kernel is created with `ping_interval=20` and `reconnect_interval=5`, so the socket is kept alive and reconnects on a drop |
+| A reclaimed VM reported as healthy ("still running" forever) | A timeout cannot tell "cell still running" from "socket dead" | A liveness probe (`is_alive()`) disambiguates the two; a dead runtime is marked dead so the next `change_runtime` reconnects instead of refusing |
+| Re-calling `change_runtime` kills a running cell | Re-entry tore down the kernel unconditionally | A reuse-if-alive guard keeps an existing live kernel instead of shutting it down |
+
+### Pattern for unattended runs
+
+Because `execute_cell` now returns immediately on a long cell, drive long jobs like this:
+
+1. Put the work in one foreground cell (a blocking training loop or `subprocess.run`). Running it keeps the VM busy, which prevents Colab's idle reclamation.
+2. Have the cell write progress somewhere external — e.g. a heartbeat file pushed to storage every ~30s — and monitor *that*, not the kernel. `execute_cell` returning "still running" is expected and harmless.
+3. For multi-hour jobs, checkpoint to durable storage on a timer and relaunch to resume.
+
+Keepalive defeats *idle* disconnects; it does not override Colab's hard session limits or GPU preemption. For a guaranteed multi-hour GPU, a dedicated host or Colab Enterprise (configurable idle shutdown) is the only sure answer.
 
 ## Available Tools
 
@@ -226,17 +249,29 @@ Supported platforms:
 
 ---
 
-## Changes from Upstream
+## Fork chain and changes
 
-This fork is based on [`googlecolab/colab-mcp`](https://github.com/googlecolab/colab-mcp) with these changes:
+```
+googlecolab/colab-mcp  ->  SebastianGilPinzon/colab-mcp  ->  deucebucket/colab-runtime-mcp
+   (official)               (browserless runtime mode)        (long-job resilience)
+```
 
-- **`f70c00d`** Register all 5 notebook tools directly on the FastMCP server at startup (fixes invisible tools)
-- **`cae498b`** Add `change_runtime` tool with OAuth for programmatic GPU assignment
-- **`440e3bc`** Fix `ColabClient` initialization (missing `Prod()` env arg) + change OAuth port to 8085 for Windows
-- **`e66ee69`** Match real Colab API signatures (language param, cellId, run_code_cell)
-- **stale-server detection** Process registry + `--list-running` / `--kill-stale` flags + clearer timeout diagnostics — fixes [upstream #84](https://github.com/googlecolab/colab-mcp/discussions/84) "Disconnected from the local Colab MCP server"
+From `SebastianGilPinzon/colab-mcp` (browserless runtime mode + fixes the official repo lacks):
 
-Google [does not accept external contributions](https://github.com/googlecolab/colab-mcp/blob/main/CONTRIBUTING.md) to the official repo, so these fixes live here.
+- Register all notebook tools directly on the FastMCP server at startup (fixes invisible tools)
+- Add the `change_runtime` tool with OAuth for programmatic GPU assignment
+- Fix `ColabClient` initialization (missing `Prod()` env arg) + change OAuth port to 8085 for Windows
+- Match real Colab API signatures (language param, cellId, run_code_cell)
+- Stale-server detection: process registry + `--list-running` / `--kill-stale` + clearer timeout diagnostics — fixes [upstream #84](https://github.com/googlecolab/colab-mcp/discussions/84)
+
+Added in this fork (`deucebucket/colab-runtime-mcp`) — the [long-running-job resilience](#long-running-jobs-what-this-fork-adds) layer:
+
+- `execute_cell` returns "still running" promptly on a long cell instead of blocking until the client times out and tears down the connection
+- Kernel WebSocket keepalive (`ping_interval`) + auto-reconnect (`reconnect_interval`), which `jupyter-kernel-client` leaves off by default
+- Liveness probe so a reclaimed VM is detected instead of reported as healthy, with a reattach-safe teardown
+- Reuse-if-alive guard so re-calling `change_runtime` doesn't shut down a running cell
+
+Google [does not accept external contributions](https://github.com/googlecolab/colab-mcp/blob/main/CONTRIBUTING.md) to the official repo. The resilience changes are offered upstream to `SebastianGilPinzon/colab-mcp`; this repo carries them in the meantime.
 
 ---
 

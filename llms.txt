@@ -1,0 +1,38 @@
+# colab-runtime-mcp
+
+> An MCP server that drives Google Colab GPU runtimes browserlessly — assign a T4/L4/A100, run code cells on it, and keep the kernel connection alive through long, unattended training jobs. A fork of SebastianGilPinzon/colab-mcp (itself a fork of googlecolab/colab-mcp) that adds a resilience layer for long cells.
+
+The server speaks MCP over stdio. An agent calls `change_runtime` to assign a GPU VM and open a direct Jupyter-kernel connection to it, then `add_code_cell` + `execute_cell` to run code on that VM. No browser is required for the runtime path; `open_colab_browser_connection` exists for the browser-bridge path.
+
+Key behavior to understand before using:
+
+- `execute_cell` on a long-running cell returns a non-error "still running" message within a few seconds by design. The cell keeps executing on the VM. This is not a failure. Monitor progress out-of-band (a heartbeat the cell writes to external storage), not by waiting on `execute_cell`.
+- A short diagnostic cell run while a long cell is active will queue behind it; if it returns instantly, the long cell has finished or crashed (the kernel is idle).
+- Keepalive (`ping_interval`) and auto-reconnect (`reconnect_interval`) are enabled so a dropped data-plane socket recovers. This defeats idle disconnects, not Colab's hard session caps or GPU preemption.
+- Running a foreground (blocking) cell keeps the VM busy and prevents Colab idle reclamation; detaching the work makes the kernel idle and the VM gets reclaimed.
+
+## Docs
+
+- [README](README.md): install, OAuth setup for `change_runtime`, the long-running-jobs section, CLI flags, and troubleshooting
+- [CHANGELOG](CHANGELOG.md): version history
+
+## Tools
+
+- change_runtime(accelerator): assign a GPU runtime — NONE, T4, L4, or A100 — and connect a kernel to it. Requires `--client-oauth-config`.
+- add_code_cell(code, cellIndex, language): buffer a code cell for execution.
+- add_text_cell: buffer a markdown cell.
+- execute_cell(cellId | cellIndex): run a buffered cell on the connected runtime.
+- update_cell(cellId, content): edit a buffered cell.
+- open_colab_browser_connection(): open the browser-bridge path to a Colab notebook (alternative to the runtime path).
+
+## Source
+
+- [src/colab_mcp/__init__.py](src/colab_mcp/__init__.py): tool definitions, runtime-mode kernel lifecycle, the long-cell execute/keepalive/liveness logic
+- [src/colab_mcp/client.py](src/colab_mcp/client.py): Colab runtime assignment and proxy connection
+- [src/colab_mcp/auth.py](src/colab_mcp/auth.py): Google OAuth for the runtime API
+
+## Optional
+
+- Upstream: [googlecolab/colab-mcp](https://github.com/googlecolab/colab-mcp)
+- Direct parent fork: [SebastianGilPinzon/colab-mcp](https://github.com/SebastianGilPinzon/colab-mcp)
+- jupyter-kernel-client (the kernel library; `reconnect_interval` defaults to 0): https://github.com/datalayer/jupyter-kernel-client

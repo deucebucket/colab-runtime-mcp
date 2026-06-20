@@ -6,6 +6,29 @@ This fork follows the upstream `1.0.x` baseline and tags fork-specific work
 with the date of the change. Upstream-merged work keeps its own commit
 history.
 
+## 2026-06-20 — Long-running-job resilience (1.1.0)
+
+Fixes the ways a long `execute_cell` cell would die or be misreported during
+multi-hour training runs. Renames the distribution to `colab-runtime-mcp`
+(console script stays `colab-mcp` for config compatibility).
+
+### Fixed
+- `execute_cell` no longer blocks until the MCP client times out and tears down
+  the stdio transport. It returns a non-error "still running" status within a
+  few seconds and lets the cell keep executing on the VM.
+- "Connection is already closed" mid-run: the kernel is now created with
+  `ping_interval=20` and `reconnect_interval=5`, so the data-plane WebSocket is
+  kept alive and auto-reconnects on a drop (`jupyter-kernel-client` defaults
+  `reconnect_interval` to 0).
+- A reclaimed VM is no longer reported as healthy: a timeout is disambiguated
+  with an `is_alive()` liveness probe, and a dead runtime is marked dead (without
+  shutting the kernel down) so the next `change_runtime` reconnects.
+- Re-calling `change_runtime` while a cell is running no longer shuts down the
+  live kernel (reuse-if-alive guard).
+
+### Changed
+- Distribution renamed `colab-mcp` -> `colab-runtime-mcp`; added `llms.txt`.
+
 ## 2026-05-14 — Stale-server detection and cleanup
 
 Adds a process registry that solves the "Disconnected from the local Colab MCP server" issue ([upstream discussion #84](https://github.com/googlecolab/colab-mcp/discussions/84)) caused by orphaned servers from prior Claude Code sessions.
