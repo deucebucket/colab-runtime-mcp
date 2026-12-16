@@ -83,4 +83,4 @@ See `git log` for the full history. Highlights:
 
 - Merged SebastianGilPinzon/colab-mcp v1.1.0: full notebook tool surface (`get_cells`, `run_code_cell`, `delete_cell`, `move_cell`), the "Disconnected" fixes (IPv4/IPv6 dual-stack bind, Private Network Access CORS headers, no stale Colab tab reuse), the E2E smoke script and the cp1252-safe strings.
 - `run_code_cell` and `get_cells` work in browserless Runtime Mode too (they use the buffered cells, like `execute_cell`).
-- Security bumps: cryptography 51.0.1, tornado 6.6.2, starlette 1.0.x, pydantic-settings 2.16.x.
+- Security bumps: cryptography 51.0.1, tornado 6.6.2, starlette 1.10.0, pydantic-settings 2.16.4.
