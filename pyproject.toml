@@ -1,6 +1,6 @@
 [project]
 name = "colab-runtime-mcp"
-version = "1.1.0"
+version = "1.2.0"
 description = "MCP server for programmatic Google Colab GPU runtimes: browserless cell execution with WebSocket keepalive and auto-reconnect for long, unattended training jobs."
 readme = "README.md"
 # Original authors of googlecolab/colab-mcp (Apache-2.0), preserved per the license.

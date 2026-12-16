@@ -220,8 +220,13 @@ def _make_injected_tools(
     async def check_session_proxy_tool_fn() -> bool:
         if proxy_client.is_connected():
             return True
+        # Query param `?p=<port>` forces a unique URL per server instance so
+        # Chrome opens a fresh tab instead of silently reusing a stale tab
+        # left over from a prior session (whose fragment points at a dead
+        # port). The fragment is still the source of truth for Colab's
+        # browser-side code.
         webbrowser.open_new(
-            f"{COLAB}{SCRATCH_PATH}#mcpProxyToken={proxy_client.wss.token}&mcpProxyPort={proxy_client.wss.port}"
+            f"{COLAB}{SCRATCH_PATH}?p={proxy_client.wss.port}#mcpProxyToken={proxy_client.wss.token}&mcpProxyPort={proxy_client.wss.port}"
         )
         return False
 
@@ -231,10 +236,19 @@ def _make_injected_tools(
     async def add_text_cell_stub(content: str = "", cellIndex: int = -1) -> str:
         return NOT_CONNECTED_MSG
 
-    async def execute_cell_stub(cellIndex: int = 0) -> str:
+    async def get_cells_stub() -> str:
+        return NOT_CONNECTED_MSG
+
+    async def run_code_cell_stub(cellId: str = "") -> str:
         return NOT_CONNECTED_MSG
 
     async def update_cell_stub(cellId: str = "", content: str = "") -> str:
+        return NOT_CONNECTED_MSG
+
+    async def delete_cell_stub(cellId: str = "") -> str:
+        return NOT_CONNECTED_MSG
+
+    async def move_cell_stub(cellId: str = "", cellIndex: int = 0) -> str:
         return NOT_CONNECTED_MSG
 
     return [
@@ -254,14 +268,29 @@ def _make_injected_tools(
             description="Add a new text/markdown cell to the Colab notebook. Requires an active browser connection via open_colab_browser_connection.",
         ),
         Tool.from_function(
-            fn=execute_cell_stub,
-            name="execute_cell",
-            description="Execute a cell in the Colab notebook. Requires an active browser connection via open_colab_browser_connection.",
+            fn=get_cells_stub,
+            name="get_cells",
+            description="Read the current notebook state: list of cells with their IDs, contents, and outputs. Essential for iterative work (write -> run -> read -> adjust). Requires an active browser connection via open_colab_browser_connection.",
+        ),
+        Tool.from_function(
+            fn=run_code_cell_stub,
+            name="run_code_cell",
+            description="Execute a code cell in the Colab notebook by cellId. Requires an active browser connection via open_colab_browser_connection.",
         ),
         Tool.from_function(
             fn=update_cell_stub,
             name="update_cell",
             description="Update the contents of an existing cell in the Colab notebook. Requires an active browser connection via open_colab_browser_connection.",
+        ),
+        Tool.from_function(
+            fn=delete_cell_stub,
+            name="delete_cell",
+            description="Delete a cell from the Colab notebook by cellId. Requires an active browser connection via open_colab_browser_connection.",
+        ),
+        Tool.from_function(
+            fn=move_cell_stub,
+            name="move_cell",
+            description="Move a cell to a new position in the Colab notebook by cellId and target index. Requires an active browser connection via open_colab_browser_connection.",
         ),
     ]
 

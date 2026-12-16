@@ -152,8 +152,11 @@ async def open_colab_browser_connection() -> str:
     if _proxy_client is None:
         return "Server not initialized. Please wait and try again."
 
+    # `?p=<port>` forces a unique URL per server instance so Chrome can't
+    # silently reuse a stale tab from a prior session (whose fragment points
+    # at a dead port). The fragment remains the source of truth for Colab.
     webbrowser.open_new(
-        f"{COLAB}{SCRATCH_PATH}#mcpProxyToken={_proxy_client.wss.token}&mcpProxyPort={_proxy_client.wss.port}"
+        f"{COLAB}{SCRATCH_PATH}?p={_proxy_client.wss.port}#mcpProxyToken={_proxy_client.wss.token}&mcpProxyPort={_proxy_client.wss.port}"
     )
 
     # Wait for browser to connect
@@ -185,11 +188,18 @@ async def open_colab_browser_connection() -> str:
             "--kill-stale` to clean up orphaned servers."
         )
     return (
-        f"Connection timed out. This server is on port {my_port}. Please "
-        "make sure you have a Colab notebook open in your browser and try "
-        "again. If a Colab tab opened but says 'Disconnected from the local "
-        "Colab MCP server', refresh that tab — the URL fragment contains the "
-        "correct token+port for this server instance."
+        f"Connection timed out. This server is on port {my_port}. Common causes:\n"
+        "  1. Stale Colab tab(s) - if Chrome reused an old tab whose URL "
+        "fragment points at a dead port, the tab will say 'Disconnected from "
+        "the local Colab MCP server'. Close every existing colab.research.google.com "
+        "tab, then retry - `?p=<port>` in the URL is used to force Chrome to "
+        "open a fresh tab per server instance.\n"
+        "  2. Local Network Access permission denied - Chrome shows a prompt "
+        "the first time Colab tries to reach localhost. Click 'Allow'. If you "
+        "previously clicked 'Block', open colab.research.google.com -> site "
+        "settings -> reset the 'Insecure content' / 'Other' permission and retry.\n"
+        "  3. Browser tab was never opened - make sure your default browser "
+        "is set and not blocking pop-ups for python.exe."
     )
 
 
@@ -229,6 +239,24 @@ async def execute_cell(cellId: str = "", cellIndex: int = 0) -> str:
     else:
         args["cellId"] = str(cellIndex)
     return await _forward_or_stub("run_code_cell", args)
+
+
+@mcp.tool()
+async def get_cells() -> str:
+    """Read the current notebook state: list of cells with their IDs, contents, and outputs. Essential for iterative work (write -> run -> read -> adjust). With a runtime active (change_runtime) it lists the buffered cells by index (outputs come back from execute_cell); otherwise requires an active browser connection via open_colab_browser_connection."""
+    if _runtime_active():
+        if not _runtime_cells:
+            return "Runtime mode: no buffered cells."
+        return "\n\n".join(f"[cell {i}]\n{code}" for i, code in enumerate(_runtime_cells))
+    return await _forward_or_stub("get_cells", {})
+
+
+@mcp.tool()
+async def run_code_cell(cellId: str = "") -> str:
+    """Execute a code cell by cellId (from add_code_cell or get_cells). With a runtime active (change_runtime) the buffered cell runs on the VM, no browser needed; otherwise requires an active browser connection via open_colab_browser_connection."""
+    if _runtime_active():
+        return await execute_cell(cellId=cellId)
+    return await _forward_or_stub("run_code_cell", {"cellId": cellId})
 
 
 @mcp.tool()
@@ -275,6 +303,18 @@ def _mark_runtime_dead() -> None:
     _runtime_kernel = None
     _runtime_endpoint = None
     _runtime_accelerator = None
+
+
+@mcp.tool()
+async def delete_cell(cellId: str = "") -> str:
+    """Delete a cell from the Colab notebook by cellId. Requires an active browser connection via open_colab_browser_connection."""
+    return await _forward_or_stub("delete_cell", {"cellId": cellId})
+
+
+@mcp.tool()
+async def move_cell(cellId: str = "", cellIndex: int = 0) -> str:
+    """Move a cell to a new position in the Colab notebook by cellId and target index. Requires an active browser connection via open_colab_browser_connection."""
+    return await _forward_or_stub("move_cell", {"cellId": cellId, "cellIndex": cellIndex})
 
 
 @mcp.tool()
